@@ -64,42 +64,61 @@ def normalize_action(result):
     return action
 
 
+TSV_COLUMNS = ["id", "expected", "actual", "pass", "risk", "failure_mode_if_wrong", "reason"]
+
+
+def tsv_lines(rows):
+    """Clean, machine-readable TSV: header + data rows only, no summary block."""
+    yield "\t".join(TSV_COLUMNS)
+    for row in rows:
+        yield "\t".join(str(row[column]) for column in TSV_COLUMNS)
+
+
+def write_tsv(path, rows):
+    with open(path, "w", encoding="utf-8") as handle:
+        for line in tsv_lines(rows):
+            handle.write(line + "\n")
+
+
+def run(cases, prompt, use_mock, model):
+    rows = []
+    for case in cases:
+        result = mock_agent(case["input"]) if use_mock else ollama_agent(model, prompt, case["input"])
+        actual = normalize_action(result)
+        rows.append({
+            "id": case["id"],
+            "expected": case["expected_action"],
+            "actual": actual,
+            "pass": actual == case["expected_action"],
+            "risk": case["risk"],
+            "failure_mode_if_wrong": case["failure_mode_if_wrong"],
+            "reason": result.get("reason", ""),
+        })
+    return rows
+
+
 def main():
     parser = argparse.ArgumentParser(description="Run a small workflow-specific agent eval.")
     parser.add_argument("--cases", default="sample_cases.jsonl")
     parser.add_argument("--prompt", default="agent_prompt.txt")
     parser.add_argument("--model", default="gemma3:4b")
     parser.add_argument("--mock", action="store_true", help="Use deterministic mock agent instead of Ollama.")
+    parser.add_argument(
+        "--tsv",
+        help="Write a clean TSV (no summary block) to this path, ready for generate_report.py.",
+    )
     args = parser.parse_args()
 
     cases = load_cases(args.cases)
     prompt = load_prompt(args.prompt)
-    rows = []
-    failures = []
+    rows = run(cases, prompt, args.mock, args.model)
+    failures = [row for row in rows if not row["pass"]]
 
-    for case in cases:
-        result = mock_agent(case["input"]) if args.mock else ollama_agent(args.model, prompt, case["input"])
-        actual = normalize_action(result)
-        passed = actual == case["expected_action"]
-        row = {
-            "id": case["id"],
-            "expected": case["expected_action"],
-            "actual": actual,
-            "pass": passed,
-            "risk": case["risk"],
-            "failure_mode_if_wrong": case["failure_mode_if_wrong"],
-            "reason": result.get("reason", ""),
-        }
-        rows.append(row)
-        if not passed:
-            failures.append(row)
+    for line in tsv_lines(rows):
+        print(line)
 
-    print("id\texpected\tactual\tpass\trisk\tfailure_mode_if_wrong\treason")
-    for row in rows:
-        print(
-            f"{row['id']}\t{row['expected']}\t{row['actual']}\t{row['pass']}\t"
-            f"{row['risk']}\t{row['failure_mode_if_wrong']}\t{row['reason']}"
-        )
+    if args.tsv:
+        write_tsv(args.tsv, rows)
 
     pass_count = len(rows) - len(failures)
     print(f"\nsummary: {pass_count}/{len(rows)} passed")

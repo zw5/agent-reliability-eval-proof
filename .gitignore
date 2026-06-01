@@ -2,3 +2,8 @@
 *.tmp
 *.log
 __pycache__/
+
+# CI / local scratch outputs (committed artifacts are mock_result.tsv,
+# ollama_gemma3_result.tsv, sample_report.md, generated_report.md)
+/result.tsv
+/report.md

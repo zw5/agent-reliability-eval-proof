@@ -5,9 +5,19 @@ from collections import Counter
 from datetime import date
 
 
+REQUIRED_COLUMNS = ("id", "expected", "actual", "pass", "risk", "failure_mode_if_wrong")
+
+
 def read_rows(path):
+    """Read result rows, skipping any non-data lines.
+
+    run_eval.py prints a human-readable ``summary:`` block after the table, so
+    capturing its stdout straight to a file leaves trailing lines that are not
+    valid rows. We drop anything missing the required columns rather than crash.
+    """
     with open(path, "r", encoding="utf-8", newline="") as handle:
-        return list(csv.DictReader(handle, delimiter="\t"))
+        rows = list(csv.DictReader(handle, delimiter="\t"))
+    return [row for row in rows if all(row.get(column) for column in REQUIRED_COLUMNS)]
 
 
 def pct(numerator, denominator):
